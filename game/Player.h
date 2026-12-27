@@ -38,6 +38,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Projectile.h"
 #include "PlayerIcon.h"
 #include "GameEdit.h"
+#include "AimAssist.h"
 
 class idAI;
 
@@ -220,6 +221,7 @@ public:
 	usercmd_t				usercmd;
 
 	class idPlayerView		playerView;			// handles damage kicks and effects
+	idAimAssist				aimAssist;			// controller aim assist, not saved
 
 	bool					noclip;
 	bool					godmode;

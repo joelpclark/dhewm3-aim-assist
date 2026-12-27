@@ -1206,6 +1206,8 @@ void idPlayer::Init( void ) {
 	oldButtons				= 0;
 	oldFlags				= 0;
 
+	aimAssist.Init( this );
+
 	currentWeapon			= -1;
 	idealWeapon				= -1;
 	previousWeapon			= -1;
@@ -1840,6 +1842,7 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	memset( usercmd.angles, 0, sizeof( usercmd.angles ) );
 	SetViewAngles( viewAngles );
 	spawnAnglesSet = true;
+	aimAssist.Init( this );
 
 	savefile->ReadInt( buttonMask );
 	savefile->ReadInt( oldButtons );
@@ -4890,6 +4893,11 @@ void idPlayer::UpdateViewAngles( void ) {
 			viewAngles.pitch = -15.0f;
 		}
 		return;
+	}
+
+	// leave the view alone while something else controls it or while using a gui
+	if ( influenceActive == INFLUENCE_NONE && ActiveGui() == NULL ) {
+		aimAssist.AdjustLook( usercmd, deltaViewAngles );
 	}
 
 	// circularly clamp the angles with deltas

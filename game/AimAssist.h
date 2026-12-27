@@ -1,0 +1,94 @@
+/*
+===========================================================================
+
+Doom 3 BFG Edition GPL Source Code
+Copyright (C) 1993-2012 id Software LLC, a ZeniMax Media company.
+
+This file is part of the Doom 3 BFG Edition GPL Source Code ("Doom 3 BFG Edition Source Code").  
+
+Doom 3 BFG Edition Source Code is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Doom 3 BFG Edition Source Code is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Doom 3 BFG Edition Source Code.  If not, see <http://www.gnu.org/licenses/>.
+
+In addition, the Doom 3 BFG Edition Source Code is also subject to certain additional terms. You should have received a copy of these additional terms immediately following the terms and conditions of the GNU General Public License which accompanied the Doom 3 BFG Edition Source Code.  If not, please request a copy in writing from id Software at the address below.
+
+If you have questions concerning this license or the applicable additional terms, you may contact in writing id Software LLC, c/o ZeniMax Media Inc., Suite 120, Rockville, Maryland 20850 USA.
+
+===========================================================================
+*/
+
+#ifndef __GAME_AIMASSIST_H__
+#define __GAME_AIMASSIST_H__
+
+/*
+===============================================================================
+
+	Controller aim assist, adapted from Doom 3 BFG Edition for dhewm3.
+
+	dhewm3 turns the stick into view angles before the game code sees them, so
+	the assist works on the change of the angles in the usercmd instead of on
+	the stick itself. All of it goes into the player's delta view angles.
+
+	Nothing here is saved, so savegames stay compatible with the base game.
+
+===============================================================================
+*/
+
+class idPlayer;
+
+typedef enum {
+	AIMASSIST_OFF = 0,
+	AIMASSIST_BFG,
+	AIMASSIST_NUM_MODES
+} aimAssistMode_t;
+
+class idAimAssist {
+public:
+						idAimAssist( void );
+
+						// call after spawning and after loading a savegame
+	void				Init( idPlayer *player );
+
+						// adjusts the delta view angles for this frame's look input,
+						// call right before the view angles are calculated from them
+	void				AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles );
+
+private:
+	idPlayer *			player;
+
+	short				lastCmdAngles[3];	// look input of the previous call
+	short				lastMouseX;
+	short				lastMouseY;
+	int					lastFrame;			// frame of the previous call, -1 if there was none
+	bool				usingMouse;			// the mouse was the last device used to look around
+
+	idVec3				viewPos;
+	idMat3				viewAxis;
+
+	float				frictionScalar;		// scales the look input
+	idAngles			angleCorrection;	// added to the view
+
+	bool				UpdateInput( const usercmd_t &cmd, idAngles &look );
+	bool				IsAllowed( void ) const;
+
+	void				UpdateBFG( void );
+	idActor *			FindTarget( idVec3 &targetPos ) const;
+	float				ComputeScore( const idVec3 &targetPos ) const;
+	bool				IsVisible( const idActor *actor, const idVec3 &targetPos ) const;
+	void				ComputeTargetPos( const idActor *actor, idVec3 &primaryPos, idVec3 &secondaryPos ) const;
+	float				DistanceFromAim( const idVec3 &targetPos ) const;
+	float				ComputeFrictionRadius( float distanceToTarget ) const;
+	void				UpdateFriction( const idVec3 &targetPos );
+	void				UpdateAdhesion( const idVec3 &targetPos );
+};
+
+#endif /* !__GAME_AIMASSIST_H__ */
