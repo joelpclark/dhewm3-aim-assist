@@ -32,7 +32,10 @@ If you have questions concerning this license or the applicable additional terms
 /*
 ===============================================================================
 
-	Controller aim assist, adapted from Doom 3 BFG Edition for dhewm3.
+	Controller aim assist for dhewm3, in two styles:
+	- BFG: adapted from the source code of Doom 3 BFG Edition
+	- Xbox: rebuilt from the behaviour of the original Xbox version, see
+	  AimAssistMath.h and docs/XBOX.md
 
 	dhewm3 turns the stick into view angles before the game code sees them, so
 	the assist works on the change of the angles in the usercmd instead of on
@@ -44,10 +47,12 @@ If you have questions concerning this license or the applicable additional terms
 */
 
 class idPlayer;
+class idAI;
 
 typedef enum {
 	AIMASSIST_OFF = 0,
 	AIMASSIST_BFG,
+	AIMASSIST_XBOX,
 	AIMASSIST_NUM_MODES
 } aimAssistMode_t;
 
@@ -77,6 +82,8 @@ private:
 	float				frictionScalar;		// scales the look input
 	idAngles			angleCorrection;	// added to the view
 
+	bool				xboxLocked;			// the hard lock was active in the previous call
+
 	bool				UpdateInput( const usercmd_t &cmd, idAngles &look );
 	bool				IsAllowed( void ) const;
 
@@ -89,6 +96,12 @@ private:
 	float				ComputeFrictionRadius( float distanceToTarget ) const;
 	void				UpdateFriction( const idVec3 &targetPos );
 	void				UpdateAdhesion( const idVec3 &targetPos );
+
+	void				UpdateXbox( const usercmd_t &cmd, const idAngles &look );
+	bool				XboxFindTarget( idVec3 &targetPos ) const;
+	void				XboxAimPoint( idAI *ai, idVec3 &targetPos ) const;
+	float				XboxCrosshairDistance( const idVec3 &targetPos ) const;
+	bool				XboxCanLock( const usercmd_t &cmd, const idAngles &look ) const;
 };
 
 #endif /* !__GAME_AIMASSIST_H__ */
