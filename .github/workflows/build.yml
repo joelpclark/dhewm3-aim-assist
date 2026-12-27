@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  library:
+    strategy:
+      matrix:
+        include:
+          # dhewm3's official Windows release is 32-bit, so the DLL has to be too
+          - { name: windows, os: windows-2022, args: "-A Win32", lib: build/Release/aimassist.dll }
+          - { name: linux, os: ubuntu-22.04, args: "-DCMAKE_BUILD_TYPE=Release", lib: build/aimassist.so }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S . -B build ${{ matrix.args }}
+      - run: cmake --build build --config Release --parallel 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lib-${{ matrix.name }}
+          path: ${{ matrix.lib }}
+          if-no-files-found: error
+
+  package:
+    needs: library
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: libs
+          pattern: lib-*
+          merge-multiple: true
+      - run: python3 scripts/package.py dev libs/aimassist.dll libs/aimassist.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dhewm3-aim-assist-dev
+          path: dist/dhewm3-aim-assist-dev.zip
+          if-no-files-found: error
