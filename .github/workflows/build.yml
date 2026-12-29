@@ -20,7 +20,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -DAA_TESTS=ON ${{ matrix.args }}
+      # the version is "dev", or a tag like v1.0
+      - run: cmake -S . -B build -DAA_TESTS=ON "-DAA_VERSION=$VERSION" ${{ matrix.args }}
+        shell: bash
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Check that the Linux library loads

@@ -22,6 +22,7 @@ set(src_game_mod
 	# (that you added to the ones already existant in the SDK/in dhewm3)
 	# like "game/MyFile.cpp" (without quotes, one file per line)
 	game/AimAssist.cpp
+	game/AimAssistLog.cpp
 )
 
 set(src_d3xp_mod
@@ -686,6 +687,9 @@ if(D3XP)
 		)
 	endif()
 endif()
+
+set(AA_VERSION	"dev" CACHE STRING "Version of the mod, written to its log")
+set_source_files_properties(game/AimAssistLog.cpp PROPERTIES COMPILE_DEFINITIONS "AA_VERSION=\"${AA_VERSION}\"")
 
 option(AA_TESTS	"Build the test of the Xbox aim assist formulas" OFF)
 if(AA_TESTS)

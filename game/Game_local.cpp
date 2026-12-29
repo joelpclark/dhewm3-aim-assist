@@ -355,6 +355,8 @@ void idGameLocal::Shutdown( void ) {
 
 	Printf( "----- Game Shutdown -----\n" );
 
+	idAimAssist::Shutdown();
+
 	mpGame.Shutdown();
 
 	MapShutdown();
