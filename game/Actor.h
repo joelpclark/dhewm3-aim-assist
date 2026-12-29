@@ -156,6 +156,8 @@ public:
 	float					EyeHeight( void ) const;
 	idVec3					EyeOffset( void ) const;
 	idVec3					GetEyePosition( void ) const;
+							// returns the separate head, or NULL if the head is part of the body
+	const idEntity *		GetHeadEntity( void ) const { return head.GetEntity(); }
 	virtual void			GetViewPos( idVec3 &origin, idMat3 &axis ) const;
 	void					SetFOV( float fov );
 	bool					CheckFOV( const idVec3 &pos ) const;

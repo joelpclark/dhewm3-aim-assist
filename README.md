@@ -2,7 +2,7 @@
 
 A mod for the original Doom 3 (2004) running on [dhewm3](https://dhewm3.org).
 
-**Work in progress.** This version builds and loads, but does not change the game yet.
+**Work in progress.** So far there is only the aim assist from Doom 3 BFG Edition.
 
 ## Building
 
