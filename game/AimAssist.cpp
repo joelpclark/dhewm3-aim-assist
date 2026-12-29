@@ -111,6 +111,8 @@ void idAimAssist::Init( idPlayer *player ) {
 	viewAxis.Identity();
 	frictionScalar = 1.0f;
 	angleCorrection.Zero();
+	XboxClearTarget();
+	numXboxViews = 0;
 	xboxLocked = false;
 	xboxStrafing = false;
 
@@ -507,27 +509,51 @@ void idAimAssist::UpdateFriction( const idVec3 &targetPos ) {
 
 /*
 ================
+idAimAssist::Update
+================
+*/
+void idAimAssist::Update( void ) {
+	if ( player == NULL || gameLocal.isMultiplayer || aa_mode.GetInteger() != AIMASSIST_XBOX ) {
+		XboxClearTarget();
+		numXboxViews = 0;
+		return;
+	}
+
+	XboxFindTarget();
+
+	const renderView_t *renderView = player->GetRenderView();
+	if ( renderView == NULL ) {
+		numXboxViews = 0;
+		return;
+	}
+	for ( int i = NUM_XBOX_VIEWS - 1; i > 0; i-- ) {
+		xboxViewPos[i] = xboxViewPos[i - 1];
+		xboxViewAxis[i] = xboxViewAxis[i - 1];
+		xboxViewFov[i] = xboxViewFov[i - 1];
+	}
+	// the shaking from damage is added when the view is drawn
+	xboxViewPos[0] = renderView->vieworg;
+	xboxViewAxis[0] = renderView->viewaxis * player->playerView.ShakeAxis();
+	xboxViewFov[0] = renderView->fov_y;
+	numXboxViews = Min( numXboxViews + 1, (int)NUM_XBOX_VIEWS );
+}
+
+/*
+================
 idAimAssist::UpdateXbox
 ================
 */
 void idAimAssist::UpdateXbox( const usercmd_t &cmd, const idAngles &look ) {
 	const bool wasLocked = xboxLocked;
-	idVec3 targetPos;
 
 	xboxLocked = false;
 	xboxStrafing = false;
 
-	if ( !XboxFindTarget( targetPos ) ) {
-		return;
-	}
-
-	const float distance = XboxCrosshairDistance( targetPos );
-
 	if ( aa_xboxSlowdown.GetBool() ) {
-		frictionScalar = XboxAim_LookScale( distance, aa_xboxSlowdownRadius.GetFloat(), aa_xboxSlowdownMin.GetFloat() );
+		frictionScalar = xboxScale;
 	}
 
-	if ( !aa_xboxHardLock.GetBool() || distance > aa_xboxLockRadius.GetFloat() || !XboxCanLock( cmd ) ) {
+	if ( !aa_xboxHardLock.GetBool() || !xboxInLockRadius || !XboxCanLock( cmd ) ) {
 		return;
 	}
 	xboxLocked = true;
@@ -536,14 +562,31 @@ void idAimAssist::UpdateXbox( const usercmd_t &cmd, const idAngles &look ) {
 	xboxStrafing = ( wasLocked && cmd.rightmove != 0 && lookSpeed.AtRest() );
 	const float step = ( xboxStrafing ? aa_xboxLockSpeedStrafing.GetFloat() : aa_xboxLockSpeed.GetFloat() ) / USERCMD_HZ;
 
-	// in the original, weapon kick can make the lock turn away from the target, that's left out on purpose
-	idAngles toTarget = ( targetPos - player->GetEyePosition() ).ToAngles() - player->viewAngles;
-	toTarget.Normalize180();
-
 	const float inputYaw = look.yaw * frictionScalar;
-	const float inputPitch = look.pitch * frictionScalar;
-	angleCorrection.yaw = XboxAim_LockYaw( inputYaw, toTarget.yaw, step ) - inputYaw;
-	angleCorrection.pitch = XboxAim_LockPitch( inputPitch, toTarget.pitch, step ) - inputPitch;
+	const float toTargetYaw = idMath::AngleNormalize180( xboxTargetYaw - player->viewAngles.yaw );
+
+	angleCorrection.yaw = XboxAim_LockYaw( inputYaw, toTargetYaw, step, xboxSideYaw ) - inputYaw;
+	if ( xboxOldTarget ) {
+		// the original adds the same angle again in every step, so half of it here
+		angleCorrection.pitch = XboxAim_LockPitch( 0.0f, xboxToTargetPitch, step * 2.0f, xboxSidePitch ) * 0.5f;
+	} else {
+		angleCorrection.pitch = XboxAim_LockPitch( 0.0f, xboxToTargetPitch, step, xboxSidePitch );
+	}
+}
+
+/*
+================
+idAimAssist::XboxClearTarget
+================
+*/
+void idAimAssist::XboxClearTarget( void ) {
+	xboxScale = 1.0f;
+	xboxInLockRadius = false;
+	xboxTargetYaw = 0.0f;
+	xboxToTargetPitch = 0.0f;
+	xboxSideYaw = 0;
+	xboxSidePitch = 0;
+	xboxOldTarget = false;
 }
 
 /*
@@ -551,35 +594,56 @@ void idAimAssist::UpdateXbox( const usercmd_t &cmd, const idAngles &look ) {
 idAimAssist::XboxFindTarget
 
 The player has to look directly at the enemy, but the assist then works with a point on its body.
-Like in the original, weapon kick and view bobbing don't matter for this, or firing would lose the target.
+Weapon kick and view bobbing don't matter for the first part, but they do for the distance on the screen.
 ================
 */
-bool idAimAssist::XboxFindTarget( idVec3 &targetPos ) const {
+void idAimAssist::XboxFindTarget( void ) {
 	const idVec3 start = player->GetEyePosition();
 	const idVec3 end = start + player->viewAngles.ToForward() * aa_xboxDistance.GetFloat();
 	trace_t tr;
 
 	gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL | CONTENTS_BODY | CONTENTS_CORPSE, player );
-	if ( tr.fraction >= 1.0f ) {
-		return false;
+
+	idEntity *ent = tr.fraction < 1.0f ? gameLocal.entities[ tr.c.entityNum ] : NULL;
+	if ( ent == NULL || numXboxViews < NUM_XBOX_VIEWS ) {
+		// the original stops here, so the slowdown and the lock go on with the last target
+		xboxOldTarget = true;
+		return;
 	}
 
-	idEntity *ent = gameLocal.entities[ tr.c.entityNum ];
-	// some monsters have a separate head
-	if ( ent != NULL && ent->IsType( idAFAttachment::Type ) ) {
-		ent = static_cast<idAFAttachment *>( ent )->GetBody();
-	}
-	if ( ent == NULL || !ent->IsType( idAI::Type ) ) {
-		return false;
-	}
+	XboxClearTarget();
 
+	// Some monsters have a separate head, and that's not an idAI. The original doesn't assist while aiming at it.
+	if ( !ent->IsType( idAI::Type ) ) {
+		return;
+	}
 	idAI *ai = static_cast<idAI *>( ent );
 	if ( ai->health <= 0 || ai->team == player->team ) {
-		return false;
+		return;
 	}
 
+	idVec3 targetPos;
 	XboxAimPoint( ai, targetPos );
-	return true;
+
+	const int view = NUM_XBOX_VIEWS - 1;
+	const idVec3 dir = targetPos - xboxViewPos[view];
+	float x, y;
+	if ( !XboxAim_ScreenOffset( dir * xboxViewAxis[view][0], dir * xboxViewAxis[view][1], dir * xboxViewAxis[view][2],
+			xboxViewFov[view], x, y ) ) {
+		return;
+	}
+	const float distance = idMath::Sqrt( x * x + y * y );
+
+	xboxScale = XboxAim_LookScale( distance, aa_xboxSlowdownRadius.GetFloat(), aa_xboxSlowdownMin.GetFloat() );
+	xboxInLockRadius = ( distance <= aa_xboxLockRadius.GetFloat() );
+
+	const idAngles angles = ( targetPos - start ).ToAngles();
+	xboxTargetYaw = angles.yaw;
+	xboxToTargetPitch = idMath::AngleNormalize180( angles.pitch - player->viewAngles.pitch );
+
+	// a positive yaw is to the left, a positive pitch is down
+	xboxSideYaw = ( x > 0.0f ) - ( x < 0.0f );
+	xboxSidePitch = ( y < 0.0f ) - ( y > 0.0f );
 }
 
 /*
@@ -620,35 +684,17 @@ void idAimAssist::XboxAimPoint( idAI *ai, idVec3 &targetPos ) const {
 
 /*
 ================
-idAimAssist::XboxCrosshairDistance
-
-Returns the distance on the screen between the crosshair and the target, in pixels of a 640x480 screen.
-================
-*/
-float idAimAssist::XboxCrosshairDistance( const idVec3 &targetPos ) const {
-	const renderView_t *renderView = player->GetRenderView();
-	const idVec3 dir = targetPos - viewPos;
-	const float forward = dir * viewAxis[0];
-
-	if ( renderView == NULL || renderView->fov_y <= 0.0f || forward <= 0.0f ) {
-		return idMath::INFINITY;
-	}
-
-	// wide screens only add to the sides, so go by the height
-	const float pixels = SCREEN_HEIGHT * 0.5f / ( forward * idMath::Tan( DEG2RAD( renderView->fov_y * 0.5f ) ) );
-	return idMath::Sqrt( Square( dir * viewAxis[1] ) + Square( dir * viewAxis[2] ) ) * pixels;
-}
-
-/*
-================
 idAimAssist::XboxCanLock
 ================
 */
 bool idAimAssist::XboxCanLock( const usercmd_t &cmd ) const {
 	const idWeapon *weapon = player->weapon.GetEntity();
 
-	// weapons without a clip have -1
-	if ( !( cmd.buttons & BUTTON_ATTACK ) || ( cmd.buttons & BUTTON_RUN ) || weapon == NULL || weapon->AmmoInClip() == 0 ) {
+	// the lock ends while sprinting, but dhewm3's option to always run sets the same button all the time
+	const bool alwaysRun = cvarSystem->GetCVarBool( "in_alwaysRun" ) && cvarSystem->GetCVarBool( "in_allowAlwaysRunInSP" );
+	const bool sprinting = ( cmd.buttons & BUTTON_RUN ) && !alwaysRun;
+
+	if ( !( cmd.buttons & BUTTON_ATTACK ) || sprinting || weapon == NULL || weapon->AmmoInClip() == 0 ) {
 		return false;
 	}
 

@@ -9,14 +9,20 @@ CI compares the mod's code with them. Nothing was measured in the running Xbox g
 ## Target
 
 - A line is traced 800 units from the eyes along the view, ignoring weapon kick and view bobbing. It has to hit a living monster of another team.
+- Many zombies, and all zsec soldiers, have a separate head. It isn't a monster to the game, so **there is no assist while the
+  crosshair is on it**. Heads that are part of the body count.
 - The assist then uses a point on the monster's body: its `aim_joint` (only the arch-vile and the chaingun commando have one),
   or else the first of the joints Chest, Hips, Body and Head it has, or else its origin.
-- `r` is the distance between that point and the crosshair, in pixels of the 640x480 screen. This does include
-  weapon kick and view bobbing.
+- `r` is the distance between that point and the crosshair, in pixels of the 640x480 screen. It's measured on the last drawn
+  screen, so it does include weapon kick and view bobbing, and is one step (1/30 second) old.
+- If the line hits nothing at all within 800 units, not even a wall, the last slowdown and lock stay on. Hitting anything else ends them.
+
+The rules above were *run* with made-up monsters. The line trace itself is the engine's, that was only read.
 
 ## Slowdown
 
-If `r` is at most 100, the look input is multiplied by `0.3 + 0.7 * r / 100`, for both axes. (*run*)
+If `r` is at most 100, the look input is multiplied by `0.3 + 0.7 * r / 100`, for both axes. If `r` is exactly 0, it's
+multiplied by 0, so the look input stops for a step. (*run*)
 
 The game also has a setting of 0.6 for the vertical axis, but a bug keeps it from being used.
 
@@ -49,8 +55,7 @@ There is no bullet bending: shots go where the view points, plus the normal spre
 - dhewm3 multiplies the stick with the real time since the previous step. Below 60 fps it runs several steps in one frame, and the
   first one gets nearly all of the movement. So the mod goes by the speed of the stick over at least 8 ms to tell if it's
   untouched or past the limit.
-- The lock always turns towards the target. Weapon kick can't turn it the other way, because that looks like a bug in the original.
-- Aiming exactly at the target stops all look input for a step in the original. Here it uses the normal minimum of 0.3.
-- If nothing at all is within 800 units, the original keeps the last slowdown and lock. Here they end.
-- Looking at a monster's separate head counts as looking at the monster. The original only accepts the body.
+- The Xbox version turns slower with the stick fully tilted: about 170 degrees per second horizontally and 127 vertically, while
+  dhewm3 has 240 and 130. The mod doesn't change that, because it would affect the whole game.
+- With dhewm3's option to always run (`in_alwaysRun`), the run button doesn't stop the lock. The Xbox version has no such option.
 - The original gets weaker if the frame rate drops, because it doesn't account for the length of a step.

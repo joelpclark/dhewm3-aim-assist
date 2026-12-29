@@ -6337,6 +6337,8 @@ void idPlayer::Think( void ) {
 	// this may use firstPersonView, or a thirdPeroson / camera view
 	CalculateRenderView();
 
+	aimAssist.Update();
+
 	inventory.UpdateArmor();
 
 	if ( spectating ) {
