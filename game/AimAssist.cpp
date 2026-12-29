@@ -31,13 +31,15 @@ If you have questions concerning this license or the applicable additional terms
 
 #include "gamesys/SysCvar.h"
 #include "ai/AI.h"
+#include "AFEntity.h"
 #include "Actor.h"
 #include "Player.h"
 #include "Game_local.h"
 
 #include "AimAssist.h"
+#include "AimAssistMath.h"
 
-static idCVar aa_mode( "aa_mode", "1", CVAR_GAME | CVAR_INTEGER, "controller aim assist: 0 = off, 1 = Doom 3 BFG Edition", 0, AIMASSIST_NUM_MODES - 1, idCmdSystem::ArgCompletion_Integer<0,AIMASSIST_NUM_MODES-1> );
+static idCVar aa_mode( "aa_mode", "1", CVAR_GAME | CVAR_INTEGER, "controller aim assist: 0 = off, 1 = Doom 3 BFG Edition, 2 = original Xbox version", 0, AIMASSIST_NUM_MODES - 1, idCmdSystem::ArgCompletion_Integer<0,AIMASSIST_NUM_MODES-1> );
 static idCVar aa_allowMouse( "aa_allowMouse", "0", CVAR_GAME | CVAR_BOOL, "also assist mouse input, for controllers that are set up to act as a mouse" );
 static idCVar aa_debug( "aa_debug", "0", CVAR_GAME | CVAR_BOOL, "print what the aim assist does every frame" );
 
@@ -62,6 +64,22 @@ static idCVar aa_targetFrictionRadius( "aa_targetFrictionRadius", "96", CVAR_GAM
 static idCVar aa_targetFrictionOptimalRadius( "aa_targetFrictionOptimalRadius", "192", CVAR_GAME | CVAR_FLOAT, "BFG: friction radius at the optimal distance" );
 static idCVar aa_targetFrictionMultiplierMin( "aa_targetFrictionMultiplierMin", "1", CVAR_GAME | CVAR_FLOAT, "BFG: look speed at the edge of the friction radius" );
 static idCVar aa_targetFrictionMultiplierMax( "aa_targetFrictionMultiplierMax", "0.4", CVAR_GAME | CVAR_FLOAT, "BFG: look speed when aiming exactly at the target" );
+
+// the defaults of the aa_xbox* cvars are the settings from the Xbox disc
+
+static idCVar aa_xboxDistance( "aa_xboxDistance", "800", CVAR_GAME | CVAR_FLOAT, "Xbox: maximum distance of a target" );
+
+// slowdown
+static idCVar aa_xboxSlowdown( "aa_xboxSlowdown", "1", CVAR_GAME | CVAR_BOOL, "Xbox: slow down looking around while aiming at an enemy" );
+static idCVar aa_xboxSlowdownRadius( "aa_xboxSlowdownRadius", "100", CVAR_GAME | CVAR_FLOAT, "Xbox: slow down if the enemy is this close to the crosshair, in pixels of a 640x480 screen" );
+static idCVar aa_xboxSlowdownMin( "aa_xboxSlowdownMin", "0.3", CVAR_GAME | CVAR_FLOAT, "Xbox: look speed when aiming exactly at the enemy" );
+
+// hard lock
+static idCVar aa_xboxHardLock( "aa_xboxHardLock", "1", CVAR_GAME | CVAR_BOOL, "Xbox: turn the view to the enemy while firing" );
+static idCVar aa_xboxLockRadius( "aa_xboxLockRadius", "50", CVAR_GAME | CVAR_FLOAT, "Xbox: lock on if the enemy is this close to the crosshair, in pixels of a 640x480 screen" );
+static idCVar aa_xboxLockSpeed( "aa_xboxLockSpeed", "30", CVAR_GAME | CVAR_FLOAT, "Xbox: turn speed of the lock, in degrees per second" );
+static idCVar aa_xboxLockSpeedStrafing( "aa_xboxLockSpeedStrafing", "120", CVAR_GAME | CVAR_FLOAT, "Xbox: same, while strafing without touching the look stick" );
+static idCVar aa_xboxLockStickLimit( "aa_xboxLockStickLimit", "0.747", CVAR_GAME | CVAR_FLOAT, "Xbox: moving the look stick further than this breaks the lock, 0 to 1" );
 
 /*
 ================
@@ -88,6 +106,7 @@ void idAimAssist::Init( idPlayer *player ) {
 	viewAxis.Identity();
 	frictionScalar = 1.0f;
 	angleCorrection.Zero();
+	xboxLocked = false;
 }
 
 /*
@@ -103,6 +122,7 @@ void idAimAssist::AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles ) 
 
 	// always track the input, so it's known when the assist gets enabled
 	if ( !UpdateInput( cmd, look ) || !IsAllowed() ) {
+		xboxLocked = false;
 		return;
 	}
 
@@ -112,6 +132,9 @@ void idAimAssist::AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles ) 
 		case AIMASSIST_BFG:
 			UpdateBFG();
 			break;
+		case AIMASSIST_XBOX:
+			UpdateXbox( cmd, look );
+			break;
 	}
 
 	// the engine already added the look input to the angles in the usercmd, so take back the part that's too much
@@ -119,8 +142,8 @@ void idAimAssist::AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles ) 
 	deltaViewAngles.pitch += look.pitch * ( frictionScalar - 1.0f ) + angleCorrection.pitch;
 
 	if ( aa_debug.GetBool() ) {
-		gameLocal.Printf( "aa: frame %d look %.4f %.4f scale %.4f correction %.4f %.4f\n", gameLocal.framenum,
-			look.yaw, look.pitch, frictionScalar, angleCorrection.yaw, angleCorrection.pitch );
+		gameLocal.Printf( "aa: frame %d look %.4f %.4f scale %.4f correction %.4f %.4f lock %d\n", gameLocal.framenum,
+			look.yaw, look.pitch, frictionScalar, angleCorrection.yaw, angleCorrection.pitch, xboxLocked );
 	}
 }
 
@@ -374,4 +397,157 @@ void idAimAssist::UpdateFriction( const idVec3 &targetPos ) {
 		const float scaleMax = aa_targetFrictionMultiplierMax.GetFloat();
 		frictionScalar = scaleMin + ( scaleMax - scaleMin ) * ( 1.0f - distance / radius );
 	}
+}
+
+/*
+================
+idAimAssist::UpdateXbox
+================
+*/
+void idAimAssist::UpdateXbox( const usercmd_t &cmd, const idAngles &look ) {
+	const bool wasLocked = xboxLocked;
+	idVec3 targetPos;
+
+	xboxLocked = false;
+
+	if ( !XboxFindTarget( targetPos ) ) {
+		return;
+	}
+
+	const float distance = XboxCrosshairDistance( targetPos );
+
+	if ( aa_xboxSlowdown.GetBool() ) {
+		frictionScalar = XboxAim_LookScale( distance, aa_xboxSlowdownRadius.GetFloat(), aa_xboxSlowdownMin.GetFloat() );
+	}
+
+	if ( !aa_xboxHardLock.GetBool() || distance > aa_xboxLockRadius.GetFloat() || !XboxCanLock( cmd, look ) ) {
+		return;
+	}
+	xboxLocked = true;
+
+	// the original does this 30 times per second, with twice the angle
+	const bool strafing = ( wasLocked && cmd.rightmove != 0 && look.yaw == 0.0f && look.pitch == 0.0f );
+	const float step = ( strafing ? aa_xboxLockSpeedStrafing.GetFloat() : aa_xboxLockSpeed.GetFloat() ) / USERCMD_HZ;
+
+	idAngles toTarget = ( targetPos - player->GetEyePosition() ).ToAngles() - player->viewAngles;
+	toTarget.Normalize180();
+
+	const float inputYaw = look.yaw * frictionScalar;
+	const float inputPitch = look.pitch * frictionScalar;
+	angleCorrection.yaw = XboxAim_LockYaw( inputYaw, toTarget.yaw, step ) - inputYaw;
+	angleCorrection.pitch = XboxAim_LockPitch( inputPitch, toTarget.pitch, step ) - inputPitch;
+}
+
+/*
+================
+idAimAssist::XboxFindTarget
+
+The player has to look directly at the enemy, but the assist then works with a point on its body.
+Like in the original, weapon kick and view bobbing don't matter for this, or firing would lose the target.
+================
+*/
+bool idAimAssist::XboxFindTarget( idVec3 &targetPos ) const {
+	const idVec3 start = player->GetEyePosition();
+	const idVec3 end = start + player->viewAngles.ToForward() * aa_xboxDistance.GetFloat();
+	trace_t tr;
+
+	gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL | CONTENTS_BODY | CONTENTS_CORPSE, player );
+	if ( tr.fraction >= 1.0f ) {
+		return false;
+	}
+
+	idEntity *ent = gameLocal.entities[ tr.c.entityNum ];
+	// some monsters have a separate head
+	if ( ent != NULL && ent->IsType( idAFAttachment::Type ) ) {
+		ent = static_cast<idAFAttachment *>( ent )->GetBody();
+	}
+	if ( ent == NULL || !ent->IsType( idAI::Type ) ) {
+		return false;
+	}
+
+	idAI *ai = static_cast<idAI *>( ent );
+	if ( ai->health <= 0 || ai->team == player->team ) {
+		return false;
+	}
+
+	XboxAimPoint( ai, targetPos );
+	return true;
+}
+
+/*
+================
+idAimAssist::XboxAimPoint
+================
+*/
+void idAimAssist::XboxAimPoint( idAI *ai, idVec3 &targetPos ) const {
+	// the Xbox version has an "aim_joint" in the definitions of these monsters
+	static const char *aimJoints[][2] = {
+		{ "monster_demon_archvile", "Waist" },
+		{ "monster_zombie_commando_cgun", "spine_1" }
+	};
+	static const char *defaultJoints[] = { "Chest", "Hips", "Body", "Head" };
+
+	const char *classname = ai->spawnArgs.GetString( "classname" );
+	const char *aimJoint = ai->spawnArgs.GetString( "aim_joint" );
+	for ( int i = 0; aimJoint[0] == '\0' && i < (int)( sizeof( aimJoints ) / sizeof( aimJoints[0] ) ); i++ ) {
+		// also matches the variants, their names only have something added to the end
+		if ( idStr::Icmpn( classname, aimJoints[i][0], strlen( aimJoints[i][0] ) ) == 0 ) {
+			aimJoint = aimJoints[i][1];
+		}
+	}
+
+	jointHandle_t joint = INVALID_JOINT;
+	if ( aimJoint[0] != '\0' ) {
+		joint = ai->GetAnimator()->GetJointHandle( aimJoint );
+	}
+	for ( int i = 0; joint == INVALID_JOINT && i < (int)( sizeof( defaultJoints ) / sizeof( defaultJoints[0] ) ); i++ ) {
+		joint = ai->GetAnimator()->GetJointHandle( defaultJoints[i] );
+	}
+
+	idMat3 axis;
+	if ( joint == INVALID_JOINT || !ai->GetJointWorldTransform( joint, gameLocal.time, targetPos, axis ) ) {
+		targetPos = ai->GetPhysics()->GetOrigin();
+	}
+}
+
+/*
+================
+idAimAssist::XboxCrosshairDistance
+
+Returns the distance on the screen between the crosshair and the target, in pixels of a 640x480 screen.
+================
+*/
+float idAimAssist::XboxCrosshairDistance( const idVec3 &targetPos ) const {
+	const renderView_t *renderView = player->GetRenderView();
+	const idVec3 dir = targetPos - viewPos;
+	const float forward = dir * viewAxis[0];
+
+	if ( renderView == NULL || renderView->fov_y <= 0.0f || forward <= 0.0f ) {
+		return idMath::INFINITY;
+	}
+
+	// wide screens only add to the sides, so go by the height
+	const float pixels = SCREEN_HEIGHT * 0.5f / ( forward * idMath::Tan( DEG2RAD( renderView->fov_y * 0.5f ) ) );
+	return idMath::Sqrt( Square( dir * viewAxis[1] ) + Square( dir * viewAxis[2] ) ) * pixels;
+}
+
+/*
+================
+idAimAssist::XboxCanLock
+================
+*/
+bool idAimAssist::XboxCanLock( const usercmd_t &cmd, const idAngles &look ) const {
+	const idWeapon *weapon = player->weapon.GetEntity();
+
+	// weapons without a clip have -1
+	if ( !( cmd.buttons & BUTTON_ATTACK ) || ( cmd.buttons & BUTTON_RUN ) || weapon == NULL || weapon->AmmoInClip() == 0 ) {
+		return false;
+	}
+
+	// only the resulting angles are known here, so calculate how much the stick can turn the view at the limit
+	const float lookValue = StickLookValue( aa_xboxLockStickLimit.GetFloat(), cvarSystem->GetCVarFloat( "joy_deadZone" ),
+		cvarSystem->GetCVarBool( "joy_gammaLook" ), cvarSystem->GetCVarFloat( "joy_powerScale" ) ) / USERCMD_HZ;
+
+	return idMath::Fabs( look.yaw ) < lookValue * cvarSystem->GetCVarFloat( "joy_yawSpeed" ) &&
+		idMath::Fabs( look.pitch ) < lookValue * cvarSystem->GetCVarFloat( "joy_pitchSpeed" );
 }

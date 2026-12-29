@@ -2,7 +2,7 @@
 
 A mod for the original Doom 3 (2004) running on [dhewm3](https://dhewm3.org).
 
-**Work in progress.** So far there is only the aim assist from Doom 3 BFG Edition.
+**Work in progress.** The aim assist styles of Doom 3 BFG Edition (`aa_mode 1`) and the original Xbox version (`aa_mode 2`, see [docs/XBOX.md](docs/XBOX.md)) work.
 
 ## Building
 
