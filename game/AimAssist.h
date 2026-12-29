@@ -67,6 +67,9 @@ public:
 						// call right before the view angles are calculated from them
 	void				AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles );
 
+						// console command to switch to the next mode
+	static void			CycleMode_f( const idCmdArgs &args );
+
 private:
 	idPlayer *			player;
 

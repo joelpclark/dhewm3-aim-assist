@@ -39,7 +39,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "AimAssist.h"
 #include "AimAssistMath.h"
 
-static idCVar aa_mode( "aa_mode", "1", CVAR_GAME | CVAR_INTEGER, "controller aim assist: 0 = off, 1 = Doom 3 BFG Edition, 2 = original Xbox version", 0, AIMASSIST_NUM_MODES - 1, idCmdSystem::ArgCompletion_Integer<0,AIMASSIST_NUM_MODES-1> );
+static idCVar aa_mode( "aa_mode", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER, "controller aim assist: 0 = off, 1 = Doom 3 BFG Edition, 2 = original Xbox version", 0, AIMASSIST_NUM_MODES - 1, idCmdSystem::ArgCompletion_Integer<0,AIMASSIST_NUM_MODES-1> );
 static idCVar aa_allowMouse( "aa_allowMouse", "0", CVAR_GAME | CVAR_BOOL, "also assist mouse input, for controllers that are set up to act as a mouse" );
 static idCVar aa_debug( "aa_debug", "0", CVAR_GAME | CVAR_BOOL, "print what the aim assist does every frame" );
 
@@ -144,6 +144,27 @@ void idAimAssist::AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles ) 
 	if ( aa_debug.GetBool() ) {
 		gameLocal.Printf( "aa: frame %d look %.4f %.4f scale %.4f correction %.4f %.4f lock %d\n", gameLocal.framenum,
 			look.yaw, look.pitch, frictionScalar, angleCorrection.yaw, angleCorrection.pitch, xboxLocked );
+	}
+}
+
+/*
+================
+idAimAssist::CycleMode_f
+================
+*/
+void idAimAssist::CycleMode_f( const idCmdArgs &args ) {
+	static const char *names[AIMASSIST_NUM_MODES] = { "off", "BFG Edition", "Xbox" };
+
+	const int mode = ( aa_mode.GetInteger() + 1 ) % AIMASSIST_NUM_MODES;
+	aa_mode.SetInteger( mode );
+
+	const char *message = va( "Aim assist: %s", names[mode] );
+	gameLocal.Printf( "%s\n", message );
+
+	idPlayer *player = gameLocal.GetLocalPlayer();
+	if ( player != NULL && player->hud != NULL ) {
+		player->hud->SetStateString( "message", message );
+		player->hud->HandleNamedEvent( "Message" );
 	}
 }
 

@@ -3,6 +3,7 @@ name: Build
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 permissions:
@@ -22,6 +23,11 @@ jobs:
       - run: cmake -S . -B build -DAA_TESTS=ON ${{ matrix.args }}
       - run: cmake --build build --config Release --parallel 4
       - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Check that the Linux library loads
+        if: runner.os == 'Linux'
+        run: |
+          python3 -c "import ctypes, os; ctypes.CDLL('build/aimassist.so', mode=os.RTLD_NOW).GetGameAPI"
+          objdump -T build/aimassist.so | grep -o 'GLIBC[A-Z]*_[0-9.]*' | sort -Vu
       - uses: actions/upload-artifact@v4
         with:
           name: lib-${{ matrix.name }}
@@ -38,9 +44,27 @@ jobs:
           path: libs
           pattern: lib-*
           merge-multiple: true
-      - run: python3 scripts/package.py dev libs/aimassist.dll libs/aimassist.so
+      # "dev", or the version from a tag like v1.0
+      - run: python3 scripts/package.py "$VERSION" libs/aimassist.dll libs/aimassist.so
+        env:
+          VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
       - uses: actions/upload-artifact@v4
         with:
-          name: dhewm3-aim-assist-dev
-          path: dist/dhewm3-aim-assist-dev.zip
+          name: dhewm3-aim-assist
+          path: dist/*.zip
           if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: package
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dhewm3-aim-assist
+      # a draft, so the notes can be written before anyone sees it
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --title "$GITHUB_REF_NAME" *.zip
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -312,6 +312,9 @@ void idGameLocal::Init( void ) {
 
 	InitConsoleCommands();
 
+	// not an autoexec.cfg, because that would replace the player's own one
+	cmdSystem->BufferCommandText( CMD_EXEC_APPEND, "exec aimassist.cfg\n" );
+
 	// load default scripts
 	program.Startup( SCRIPT_DEFAULT );
 
