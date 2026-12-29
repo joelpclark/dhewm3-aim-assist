@@ -46,6 +46,8 @@ If you have questions concerning this license or the applicable additional terms
 ===============================================================================
 */
 
+#include "AimAssistMath.h"
+
 class idPlayer;
 class idAI;
 
@@ -70,6 +72,9 @@ public:
 						// console command to switch to the next mode
 	static void			CycleMode_f( const idCmdArgs &args );
 
+						// call before the game library is unloaded
+	static void			Shutdown( void );
+
 private:
 	idPlayer *			player;
 
@@ -77,6 +82,9 @@ private:
 	short				lastMouseX;
 	short				lastMouseY;
 	int					lastFrame;			// frame of the previous call, -1 if there was none
+	unsigned int		lastTime;			// real time of the previous call
+	int					tickMsec;			// real time between the last two calls
+	LookSpeed			lookSpeed;
 	bool				usingMouse;			// the mouse was the last device used to look around
 
 	idVec3				viewPos;
@@ -86,9 +94,13 @@ private:
 	idAngles			angleCorrection;	// added to the view
 
 	bool				xboxLocked;			// the hard lock was active in the previous call
+	bool				xboxStrafing;		// same, with the higher speed for strafing
 
 	bool				UpdateInput( const usercmd_t &cmd, idAngles &look );
 	bool				IsAllowed( void ) const;
+	void				Assist( const usercmd_t &cmd, const idAngles &look );
+	void				LogLevel( void ) const;
+	void				LogTick( void ) const;
 
 	void				UpdateBFG( void );
 	idActor *			FindTarget( idVec3 &targetPos ) const;
@@ -104,7 +116,7 @@ private:
 	bool				XboxFindTarget( idVec3 &targetPos ) const;
 	void				XboxAimPoint( idAI *ai, idVec3 &targetPos ) const;
 	float				XboxCrosshairDistance( const idVec3 &targetPos ) const;
-	bool				XboxCanLock( const usercmd_t &cmd, const idAngles &look ) const;
+	bool				XboxCanLock( const usercmd_t &cmd ) const;
 };
 
 #endif /* !__GAME_AIMASSIST_H__ */

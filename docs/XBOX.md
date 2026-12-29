@@ -33,6 +33,10 @@ The game runs at 30 steps per second. In every step, the view turns 1 degree tow
 than that. It turns 4 degrees if it was already locked in the previous step, the look stick isn't touched and the player is
 strafing. (*run*)
 
+Which way it turns depends on the side of the screen the target is on, and weapon kick moves the screen. If you aim more than 1 degree
+too low, the kick of a shot can put the target below the crosshair, and the view then turns further down until the kick fades. (*run*)
+The shotgun kicks the most, about 10 degrees going by the PC version's files.
+
 Vertical look input is added on top of that. Horizontal look input has no effect once the view is on the target. (*run*)
 
 There is no bullet bending: shots go where the view points, plus the normal spread.
@@ -42,6 +46,10 @@ There is no bullet bending: shots go where the view points, plus the normal spre
 - dhewm3 runs 60 steps per second, so each one turns half as far.
 - The look stick's own response curve and speed are dhewm3's, because the engine applies them before the mod sees the input.
   The 75% limit is calculated from the `joy_*` settings.
+- dhewm3 multiplies the stick with the real time since the previous step. Below 60 fps it runs several steps in one frame, and the
+  first one gets nearly all of the movement. So the mod goes by the speed of the stick over at least 8 ms to tell if it's
+  untouched or past the limit.
+- The lock always turns towards the target. Weapon kick can't turn it the other way, because that looks like a bug in the original.
 - Aiming exactly at the target stops all look input for a step in the original. Here it uses the normal minimum of 0.3.
 - If nothing at all is within 800 units, the original keeps the last slowdown and lock. Here they end.
 - Looking at a monster's separate head counts as looking at the monster. The original only accepts the body.

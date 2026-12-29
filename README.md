@@ -31,6 +31,17 @@ changes before updating the mod, because the zip contains this file.
 
 If your controller is set up to act as a mouse, for example in Steam Input, set `aa_allowMouse` to 1 there.
 
+## Something not working?
+
+The mod writes a log of each session to `aimassist/logs`, in the folder where dhewm3 keeps your saves:
+
+- Windows: `Documents\My Games\dhewm3`
+- Linux: `~/.local/share/dhewm3`, or `~/.var/app/org.dhewm3.Dhewm3/data/dhewm3` with Flatpak
+
+It has the version, the aim assist and controller settings, level names, and about once a minute the frame rate, the top stick speed
+and how long the assist was active. It has no personal names or folder paths. If there's no log after playing, the mod didn't load.
+The files are small, and you can delete them any time. To turn the log off, set `aa_log` to 0 in `aimassist.cfg`.
+
 ## Building
 
 Windows (32-bit, to match dhewm3's official release):

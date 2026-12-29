@@ -12,7 +12,8 @@ any later version.
 */
 
 /*
-	Compares AimAssistMath.h with results of the original Xbox game.
+	Compares AimAssistMath.h with results of the original Xbox game, and checks
+	how the speed of the look stick is measured.
 
 	xbox_reference.csv was made by running the aim assist functions of the
 	original executable in an emulator, with made-up inputs:
@@ -49,6 +50,32 @@ static float Normalize180( float angle ) {
 		angle += 360.0f;
 	}
 	return angle;
+}
+
+// The engine turns the view by speed * time, with the time in whole milliseconds. Checks what LookSpeed makes of a stick
+// that's held still and then let go, with this real time per tick.
+static bool TestLookSpeed( const char *name, const int *msec, int numMsec ) {
+	static const float SPEED = 38.0f;
+	LookSpeed	lookSpeed;
+	int			numBad = 0;
+
+	for ( int i = 0; i < 60; i++ ) {
+		const int time = msec[i % numMsec];
+		lookSpeed.Add( SPEED * 0.001f * time, SPEED * -0.0005f * time, time );
+		if ( fabsf( lookSpeed.Yaw() - SPEED ) > 0.01f || fabsf( lookSpeed.Pitch() - SPEED * 0.5f ) > 0.01f || lookSpeed.AtRest() ) {
+			numBad++;
+		}
+	}
+	for ( int i = 0; i < 60; i++ ) {
+		lookSpeed.Add( 0.0f, 0.0f, msec[i % numMsec] );
+		// the rest of the last frame can still have some movement
+		if ( i >= numMsec && !lookSpeed.AtRest() ) {
+			numBad++;
+		}
+	}
+
+	printf( "stick speed, %s: %d wrong\n", name, numBad );
+	return numBad == 0;
 }
 
 int main( int argc, char **argv ) {
@@ -108,6 +135,15 @@ int main( int argc, char **argv ) {
 	printf( "slowdown: %d cases, worst difference %f\n", numSlow, worstScale );
 	printf( "lock: %d cases (%d locked, %d of them fast), worst difference %f degrees\n", numLock, numActive, numFast, worstAngle );
 	printf( "%d mismatches\n", numBad );
+
+	static const int fps60[] = { 17, 17, 16 };
+	static const int fps30[] = { 33, 0, 33, 1 };
+	static const int fps20[] = { 48, 1, 1 };
+	static const int slowTicks[] = { 24, 9 };	// 30 fps, and the game code itself needs 9 ms
+	if ( !TestLookSpeed( "60 fps", fps60, 3 ) || !TestLookSpeed( "30 fps", fps30, 4 ) || !TestLookSpeed( "20 fps", fps20, 3 ) ||
+		!TestLookSpeed( "slow ticks", slowTicks, 2 ) ) {
+		numBad++;
+	}
 
 	return ( numBad == 0 && numSlow > 0 && numActive > 0 && numFast > 0 ) ? 0 : 1;
 }

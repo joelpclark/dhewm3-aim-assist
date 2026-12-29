@@ -89,4 +89,65 @@ static inline float StickLookValue( float stick, float deadZone, bool gammaLook,
 	return gammaLook ? powf( 1.04712854805f, value * 100.0f ) * 0.01f : powf( value, powerScale );
 }
 
+/*
+===============================================================================
+
+	LookSpeed
+
+	Tells how fast the look stick turns the view.
+
+	dhewm3 multiplies the stick with the real time since the previous tick. If
+	the frame rate is below 60, it runs several ticks right after each other in
+	one frame. The first one gets nearly all of the movement and the others next
+	to nothing, so the movement of a single tick says little about the stick.
+	That's why ticks without enough time are added to the next one, and the
+	last known speed counts until then.
+
+===============================================================================
+*/
+class LookSpeed {
+public:
+	enum {
+		MIN_MSEC = 8,		// half a tick
+		MAX_MSEC = 100		// the engine doesn't count more than this for one tick either
+	};
+
+					LookSpeed( void ) { Clear(); }
+
+	void			Clear( void ) {
+						yaw = pitch = sumYaw = sumPitch = 0.0f;
+						sumMsec = 0;
+						known = false;
+					}
+
+					// adds the change of the angles in one tick, and the real time it took
+	void			Add( float yawChange, float pitchChange, int msec ) {
+						sumYaw += yawChange;
+						sumPitch += pitchChange;
+						sumMsec += msec < MAX_MSEC ? msec : MAX_MSEC;
+						if ( sumMsec < MIN_MSEC ) {
+							return;
+						}
+						yaw = fabsf( sumYaw ) * 1000.0f / sumMsec;
+						pitch = fabsf( sumPitch ) * 1000.0f / sumMsec;
+						sumYaw = sumPitch = 0.0f;
+						sumMsec = 0;
+						known = true;
+					}
+
+					// in degrees per second, never negative
+	float			Yaw( void ) const { return yaw; }
+	float			Pitch( void ) const { return pitch; }
+
+	bool			AtRest( void ) const { return known && yaw == 0.0f && pitch == 0.0f; }
+
+private:
+	float			yaw;
+	float			pitch;
+	float			sumYaw;
+	float			sumPitch;
+	int				sumMsec;
+	bool			known;
+};
+
 #endif /* !__GAME_AIMASSISTMATH_H__ */

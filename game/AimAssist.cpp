@@ -37,7 +37,7 @@ If you have questions concerning this license or the applicable additional terms
 #include "Game_local.h"
 
 #include "AimAssist.h"
-#include "AimAssistMath.h"
+#include "AimAssistLog.h"
 
 static idCVar aa_mode( "aa_mode", "1", CVAR_GAME | CVAR_ARCHIVE | CVAR_INTEGER, "controller aim assist: 0 = off, 1 = Doom 3 BFG Edition, 2 = original Xbox version", 0, AIMASSIST_NUM_MODES - 1, idCmdSystem::ArgCompletion_Integer<0,AIMASSIST_NUM_MODES-1> );
 static idCVar aa_allowMouse( "aa_allowMouse", "0", CVAR_GAME | CVAR_BOOL, "also assist mouse input, for controllers that are set up to act as a mouse" );
@@ -81,6 +81,8 @@ static idCVar aa_xboxLockSpeed( "aa_xboxLockSpeed", "30", CVAR_GAME | CVAR_FLOAT
 static idCVar aa_xboxLockSpeedStrafing( "aa_xboxLockSpeedStrafing", "120", CVAR_GAME | CVAR_FLOAT, "Xbox: same, while strafing without touching the look stick" );
 static idCVar aa_xboxLockStickLimit( "aa_xboxLockStickLimit", "0.747", CVAR_GAME | CVAR_FLOAT, "Xbox: moving the look stick further than this breaks the lock, 0 to 1" );
 
+static idAimAssistLog aimAssistLog;
+
 /*
 ================
 idAimAssist::idAimAssist
@@ -101,12 +103,29 @@ void idAimAssist::Init( idPlayer *player ) {
 	lastMouseX = 0;
 	lastMouseY = 0;
 	lastFrame = -1;
+	lastTime = 0;
+	tickMsec = 0;
+	lookSpeed.Clear();
 	usingMouse = false;
 	viewPos.Zero();
 	viewAxis.Identity();
 	frictionScalar = 1.0f;
 	angleCorrection.Zero();
 	xboxLocked = false;
+	xboxStrafing = false;
+
+	if ( player != NULL && !gameLocal.isMultiplayer ) {
+		LogLevel();
+	}
+}
+
+/*
+================
+idAimAssist::Shutdown
+================
+*/
+void idAimAssist::Shutdown( void ) {
+	aimAssistLog.Close();
 }
 
 /*
@@ -121,11 +140,30 @@ void idAimAssist::AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles ) 
 	angleCorrection.Zero();
 
 	// always track the input, so it's known when the assist gets enabled
-	if ( !UpdateInput( cmd, look ) || !IsAllowed() ) {
+	const bool valid = UpdateInput( cmd, look );
+	if ( valid && IsAllowed() ) {
+		Assist( cmd, look );
+		// the engine already added the look input to the angles in the usercmd, so take back the part that's too much
+		deltaViewAngles.yaw += look.yaw * ( frictionScalar - 1.0f ) + angleCorrection.yaw;
+		deltaViewAngles.pitch += look.pitch * ( frictionScalar - 1.0f ) + angleCorrection.pitch;
+	} else {
 		xboxLocked = false;
-		return;
+		xboxStrafing = false;
 	}
 
+	if ( valid && !gameLocal.isMultiplayer ) {
+		LogTick();
+	}
+}
+
+/*
+================
+idAimAssist::Assist
+
+Calculates the scale of the look input and the correction for this tick.
+================
+*/
+void idAimAssist::Assist( const usercmd_t &cmd, const idAngles &look ) {
 	player->GetViewPos( viewPos, viewAxis );
 
 	switch( aa_mode.GetInteger() ) {
@@ -137,14 +175,50 @@ void idAimAssist::AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles ) 
 			break;
 	}
 
-	// the engine already added the look input to the angles in the usercmd, so take back the part that's too much
-	deltaViewAngles.yaw += look.yaw * ( frictionScalar - 1.0f ) + angleCorrection.yaw;
-	deltaViewAngles.pitch += look.pitch * ( frictionScalar - 1.0f ) + angleCorrection.pitch;
-
 	if ( aa_debug.GetBool() ) {
 		gameLocal.Printf( "aa: frame %d look %.4f %.4f scale %.4f correction %.4f %.4f lock %d\n", gameLocal.framenum,
 			look.yaw, look.pitch, frictionScalar, angleCorrection.yaw, angleCorrection.pitch, xboxLocked );
 	}
+}
+
+/*
+================
+idAimAssist::LogLevel
+================
+*/
+void idAimAssist::LogLevel( void ) const {
+	static const char *settings[] = {
+		"aa_mode", "aa_allowMouse",
+		"aa_targetFrictionEnable", "aa_targetFrictionMultiplierMax", "aa_targetAdhesionEnable", "aa_targetAdhesionContributionPctMax",
+		"aa_xboxSlowdown", "aa_xboxSlowdownMin", "aa_xboxSlowdownRadius",
+		"aa_xboxHardLock", "aa_xboxLockRadius", "aa_xboxLockSpeed", "aa_xboxLockSpeedStrafing", "aa_xboxLockStickLimit",
+		"in_useGamepad", "joy_yawSpeed", "joy_pitchSpeed", "joy_deadZone", "joy_gammaLook", "joy_powerScale", "joy_dampenLook", "joy_invertLook"
+	};
+	idStr text;
+
+	for ( int i = 0; i < (int)( sizeof( settings ) / sizeof( settings[0] ) ); i++ ) {
+		text += va( "%s%s %s", i > 0 ? ", " : "", settings[i], cvarSystem->GetCVarString( settings[i] ) );
+	}
+	aimAssistLog.StartLevel( gameLocal.GetMapName(), text.c_str() );
+}
+
+/*
+================
+idAimAssist::LogTick
+================
+*/
+void idAimAssist::LogTick( void ) const {
+	aimAssistTick_t tick;
+
+	tick.mode = aa_mode.GetInteger();
+	tick.msec = tickMsec;
+	tick.mouse = usingMouse;
+	tick.lookSpeed = Max( lookSpeed.Yaw(), lookSpeed.Pitch() );
+	tick.slowed = ( frictionScalar < 1.0f );
+	tick.turned = ( xboxLocked || angleCorrection.yaw != 0.0f || angleCorrection.pitch != 0.0f );
+	tick.locked = xboxLocked;
+	tick.lockedStrafing = xboxStrafing;
+	aimAssistLog.AddTick( tick );
 }
 
 /*
@@ -180,6 +254,11 @@ bool idAimAssist::UpdateInput( const usercmd_t &cmd, idAngles &look ) {
 	const bool valid = ( lastFrame >= 0 && gameLocal.framenum == lastFrame + 1 );
 	lastFrame = gameLocal.framenum;
 
+	// the same clock the engine uses for the stick
+	const unsigned int time = sys->GetMilliseconds();
+	tickMsec = (int)( time - lastTime );
+	lastTime = time;
+
 	// the subtraction wraps around like the angles do
 	look.pitch = SHORT2ANGLE( (short)( cmd.angles[PITCH] - lastCmdAngles[PITCH] ) );
 	look.yaw = SHORT2ANGLE( (short)( cmd.angles[YAW] - lastCmdAngles[YAW] ) );
@@ -199,6 +278,12 @@ bool idAimAssist::UpdateInput( const usercmd_t &cmd, idAngles &look ) {
 		} else if ( look.yaw != 0.0f || look.pitch != 0.0f ) {
 			usingMouse = false;
 		}
+	}
+
+	if ( valid ) {
+		lookSpeed.Add( look.yaw, look.pitch, tickMsec );
+	} else {
+		lookSpeed.Clear();
 	}
 
 	return valid;
@@ -430,6 +515,7 @@ void idAimAssist::UpdateXbox( const usercmd_t &cmd, const idAngles &look ) {
 	idVec3 targetPos;
 
 	xboxLocked = false;
+	xboxStrafing = false;
 
 	if ( !XboxFindTarget( targetPos ) ) {
 		return;
@@ -441,15 +527,16 @@ void idAimAssist::UpdateXbox( const usercmd_t &cmd, const idAngles &look ) {
 		frictionScalar = XboxAim_LookScale( distance, aa_xboxSlowdownRadius.GetFloat(), aa_xboxSlowdownMin.GetFloat() );
 	}
 
-	if ( !aa_xboxHardLock.GetBool() || distance > aa_xboxLockRadius.GetFloat() || !XboxCanLock( cmd, look ) ) {
+	if ( !aa_xboxHardLock.GetBool() || distance > aa_xboxLockRadius.GetFloat() || !XboxCanLock( cmd ) ) {
 		return;
 	}
 	xboxLocked = true;
 
 	// the original does this 30 times per second, with twice the angle
-	const bool strafing = ( wasLocked && cmd.rightmove != 0 && look.yaw == 0.0f && look.pitch == 0.0f );
-	const float step = ( strafing ? aa_xboxLockSpeedStrafing.GetFloat() : aa_xboxLockSpeed.GetFloat() ) / USERCMD_HZ;
+	xboxStrafing = ( wasLocked && cmd.rightmove != 0 && lookSpeed.AtRest() );
+	const float step = ( xboxStrafing ? aa_xboxLockSpeedStrafing.GetFloat() : aa_xboxLockSpeed.GetFloat() ) / USERCMD_HZ;
 
+	// in the original, weapon kick can make the lock turn away from the target, that's left out on purpose
 	idAngles toTarget = ( targetPos - player->GetEyePosition() ).ToAngles() - player->viewAngles;
 	toTarget.Normalize180();
 
@@ -557,7 +644,7 @@ float idAimAssist::XboxCrosshairDistance( const idVec3 &targetPos ) const {
 idAimAssist::XboxCanLock
 ================
 */
-bool idAimAssist::XboxCanLock( const usercmd_t &cmd, const idAngles &look ) const {
+bool idAimAssist::XboxCanLock( const usercmd_t &cmd ) const {
 	const idWeapon *weapon = player->weapon.GetEntity();
 
 	// weapons without a clip have -1
@@ -567,8 +654,8 @@ bool idAimAssist::XboxCanLock( const usercmd_t &cmd, const idAngles &look ) cons
 
 	// only the resulting angles are known here, so calculate how much the stick can turn the view at the limit
 	const float lookValue = StickLookValue( aa_xboxLockStickLimit.GetFloat(), cvarSystem->GetCVarFloat( "joy_deadZone" ),
-		cvarSystem->GetCVarBool( "joy_gammaLook" ), cvarSystem->GetCVarFloat( "joy_powerScale" ) ) / USERCMD_HZ;
+		cvarSystem->GetCVarBool( "joy_gammaLook" ), cvarSystem->GetCVarFloat( "joy_powerScale" ) );
 
-	return idMath::Fabs( look.yaw ) < lookValue * cvarSystem->GetCVarFloat( "joy_yawSpeed" ) &&
-		idMath::Fabs( look.pitch ) < lookValue * cvarSystem->GetCVarFloat( "joy_pitchSpeed" );
+	return lookSpeed.Yaw() < lookValue * cvarSystem->GetCVarFloat( "joy_yawSpeed" ) &&
+		lookSpeed.Pitch() < lookValue * cvarSystem->GetCVarFloat( "joy_pitchSpeed" );
 }
