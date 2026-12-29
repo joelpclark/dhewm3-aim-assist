@@ -1,0 +1,4 @@
+Controller Aim Assist for dhewm3
+https://github.com/joelpclark/dhewm3-aim-assist
+
+This archive only exists so dhewm3 lists the mod in its Mods menu.
