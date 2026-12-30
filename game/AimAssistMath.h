@@ -34,6 +34,9 @@ XboxAim_ScreenOffset
 Calculates how far a point is to the left of and above the crosshair, in pixels of a 640x480 screen.
 forward, left and up tell where it is as seen from the view, fovY is the vertical field of view in degrees.
 Wide screens only add to the sides, so this goes by the height. Returns false if the point isn't in front.
+
+The original's screen goes from 0 to 639 and from 0 to 479, but the crosshair counts as being at 320, 240.
+So everything is about half a pixel further to the left and down.
 ================
 */
 static inline bool XboxAim_ScreenOffset( float forward, float left, float up, float fovY, float &x, float &y ) {
@@ -41,9 +44,9 @@ static inline bool XboxAim_ScreenOffset( float forward, float left, float up, fl
 	if ( forward <= 0.0f || fovY <= 0.0f ) {
 		return false;
 	}
-	const float pixels = 240.0f / ( forward * tanf( fovY * ( 3.14159265f / 360.0f ) ) );
-	x = left * pixels;
-	y = up * pixels;
+	const float size = 1.0f / ( forward * tanf( fovY * ( 3.14159265f / 360.0f ) ) );
+	x = 320.0f - 319.5f * ( 1.0f - left * size * 0.75f );
+	y = 239.5f * ( 1.0f + up * size ) - 240.0f;
 	return true;
 }
 

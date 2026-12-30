@@ -16,7 +16,9 @@ CI compares the mod's code with them. *Measured* means it was also checked in th
 - The assist then uses a point on the monster's body: its `aim_joint` (only the arch-vile and the chaingun commando have one),
   or else the first of the joints Chest, Hips, Body and Head it has, or else its origin.
 - `r` is the distance between that point and the crosshair, in pixels of the 640x480 screen. It's measured on the last drawn
-  screen, so it does include weapon kick and view bobbing, and is one step (1/30 second) old.
+  screen, so it does include weapon kick and view bobbing, and is one step (1/30 second) old. (*measured*)
+- That screen goes from 0 to 639 and from 0 to 479, but the crosshair counts as being at 320, 240. So every point is about half a
+  pixel further to the left and down than it should be, and `r` is about 0.7 when aiming exactly at it. (*measured*)
 - If the line hits nothing at all within 800 units, not even a wall, the last slowdown and lock stay on. Hitting anything else ends them.
 
 The rules above were *run* with made-up monsters. In the complete game, 244 random directions around a zsec soldier and a fat zombie
@@ -25,7 +27,7 @@ all hit or missed as the boxes say. The slowdown fit too. The lock radius was ri
 ## Slowdown
 
 If `r` is at most 100, the look input is multiplied by `0.3 + 0.7 * r / 100`, for both axes. If `r` is exactly 0, it's
-multiplied by 0, so the look input stops for a step. (*run*)
+multiplied by 0, so the look input stops for a step. Because of the half pixel, that hardly ever happens. (*run*, *measured*)
 
 The game also has a setting of 0.6 for the vertical axis, but a bug keeps it from being used.
 
@@ -40,13 +42,16 @@ Active while all of these are true:
 
 The game runs at 30 steps per second. In every step, the view turns 1 degree towards the target, or exactly to it if it's closer
 than that. It turns 4 degrees if it was already locked in the previous step, the look stick isn't touched and the player is
-strafing. (*run*)
+strafing. (*run*, *measured*)
 
 Which way it turns depends on the side of the screen the target is on, and weapon kick moves the screen. If you aim more than 1 degree
-too low, the kick of a shot can put the target below the crosshair, and the view then turns further down until the kick fades. (*run*)
+too low, the kick of a shot can put the target below the crosshair, and the view then turns further down until the kick fades. (*run*, *measured*)
 The shotgun kicks the most, about 10 degrees going by the PC version's files.
 
-Vertical look input is added on top of that. Horizontal look input has no effect once the view is on the target. (*run*)
+Vertical look input is added on top of that. Horizontal look input has no effect once the view is on the target. (*run*, *measured*)
+
+For the measurement, about two minutes of play were recorded. 1202 steps could be compared, 442 of them locked. The mod's formulas
+gave the same view angles in all of them, within 0.00002 degrees.
 
 There is no bullet bending: shots go where the view points, plus the normal spread.
 
