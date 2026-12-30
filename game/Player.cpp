@@ -1466,6 +1466,10 @@ void idPlayer::Spawn( void ) {
 			cursor = uiManager->FindGui( temp, true, gameLocal.isMultiplayer, gameLocal.isMultiplayer );
 		}
 		if ( cursor ) {
+			// like in dhewm3 itself: keep the crosshair round on wide screens
+			cursor->SetStateBool( "scaleto43", true );
+			cursor->StateChanged( gameLocal.time );
+
 			cursor->Activate( true, gameLocal.time );
 		}
 
@@ -2028,6 +2032,11 @@ void idPlayer::Restore( idRestoreGame *savefile ) {
 	savefile->ReadInt( focusTime );
 	savefile->ReadObject( reinterpret_cast<idClass *&>( focusVehicle ) );
 	savefile->ReadUserInterface( cursor );
+	if ( cursor ) {
+		// see Spawn, older savegames don't have this
+		cursor->SetStateBool( "scaleto43", true );
+		cursor->StateChanged( gameLocal.time );
+	}
 
 	savefile->ReadInt( oldMouseX );
 	savefile->ReadInt( oldMouseY );
