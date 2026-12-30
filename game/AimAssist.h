@@ -69,6 +69,10 @@ public:
 						// call right before the view angles are calculated from them
 	void				AdjustLook( const usercmd_t &cmd, idAngles &deltaViewAngles );
 
+						// finds the target for the next call of AdjustLook,
+						// call after the view of this frame is known
+	void				Update( void );
+
 						// console command to switch to the next mode
 	static void			CycleMode_f( const idCmdArgs &args );
 
@@ -93,6 +97,22 @@ private:
 	float				frictionScalar;		// scales the look input
 	idAngles			angleCorrection;	// added to the view
 
+	// what Update found, used by the next AdjustLook
+	float				xboxScale;			// scale of the look input
+	bool				xboxInLockRadius;
+	float				xboxTargetYaw;		// yaw of the direction to the target
+	float				xboxToTargetPitch;	// from the view to the target
+	int					xboxSideYaw;		// 1 or -1, which way the target is on the screen
+	int					xboxSidePitch;
+	bool				xboxOldTarget;		// nothing was hit since then, so it's still the last target
+
+	// the original measures on the last drawn screen, so keep the views of the last 1/30 second
+	enum { NUM_XBOX_VIEWS = 2 };
+	idVec3				xboxViewPos[NUM_XBOX_VIEWS];
+	idMat3				xboxViewAxis[NUM_XBOX_VIEWS];
+	float				xboxViewFov[NUM_XBOX_VIEWS];
+	int					numXboxViews;
+
 	bool				xboxLocked;			// the hard lock was active in the previous call
 	bool				xboxStrafing;		// same, with the higher speed for strafing
 
@@ -113,9 +133,10 @@ private:
 	void				UpdateAdhesion( const idVec3 &targetPos );
 
 	void				UpdateXbox( const usercmd_t &cmd, const idAngles &look );
-	bool				XboxFindTarget( idVec3 &targetPos ) const;
+	void				XboxClearTarget( void );
+	void				XboxFindTarget( void );
+	idEntity *			XboxTrace( const idVec3 &start, const idVec3 &end ) const;
 	void				XboxAimPoint( idAI *ai, idVec3 &targetPos ) const;
-	float				XboxCrosshairDistance( const idVec3 &targetPos ) const;
 	bool				XboxCanLock( const usercmd_t &cmd ) const;
 };
 

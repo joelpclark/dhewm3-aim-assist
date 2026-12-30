@@ -19,8 +19,11 @@ any later version.
 	original executable in an emulator, with made-up inputs:
 
 	slow	distance from the crosshair in pixels, resulting yaw scale, resulting pitch scale
+	target	what the crosshair is on, position of the target as seen from the view (forward, left, up),
+			look scale and "within the lock radius" before, and both after
 	lock	look input x, look input y, strafe input, locked in the previous step, within the lock radius,
-			locked, yaw and pitch before, yaw and pitch after, scale of the look input, yaw and pitch of the target
+			locked, yaw and pitch before, yaw and pitch after, scale of the look input, yaw and pitch of the target,
+			side of the target on the screen for yaw and pitch, pitch of the view when the target was found
 
 	usage: aimassist_math_test xbox_reference.csv
 */
@@ -38,6 +41,9 @@ static const float LOCK_SPEED		= 1.0f;		// degrees per step
 static const float LOCK_SPEED_FAST	= 4.0f;
 static const int   LOCK_THRESHOLD	= 20;		// look input units
 static const float DEG_PER_UNIT		= 0.022f * 5.0f;	// m_yaw * sensitivity, as set for the reference run
+
+static const float LOCK_RADIUS		= 50.0f;
+static const float FOV_Y			= 73.739795f;	// 90 degrees wide at 4:3
 
 static const float MAX_ANGLE_ERROR	= 0.0001f;
 static const float MAX_SCALE_ERROR	= 0.00001f;
@@ -80,7 +86,7 @@ static bool TestLookSpeed( const char *name, const int *msec, int numMsec ) {
 
 int main( int argc, char **argv ) {
 	char	line[512];
-	int		numSlow = 0, numLock = 0, numActive = 0, numFast = 0, numBad = 0;
+	int		numSlow = 0, numTarget = 0, numLock = 0, numActive = 0, numFast = 0, numBad = 0;
 	float	worstScale = 0.0f, worstAngle = 0.0f;
 
 	FILE *f = argc > 1 ? fopen( argv[1], "r" ) : NULL;
@@ -92,20 +98,41 @@ int main( int argc, char **argv ) {
 	while ( fgets( line, sizeof( line ), f ) ) {
 		float distance, scaleX, scaleY;
 		int mx, my, strafe, wasLocked, inRadius, locked;
-		float yaw, pitch, newYaw, newPitch, scale, targetYaw, targetPitch;
+		int sideYaw, sidePitch, radiusBefore, radiusAfter;
+		float yaw, pitch, newYaw, newPitch, scale, targetYaw, targetPitch, oldPitch;
+		float forward, left, up, scaleBefore, scaleAfter;
+		char kind[32];
 
 		if ( sscanf( line, "slow,%f,%f,%f", &distance, &scaleX, &scaleY ) == 3 ) {
 			numSlow++;
-			// the original freezes the look input when aiming exactly at the target, that's left out on purpose
-			const float expected = distance == 0.0f ? ADJUST_MIN : scaleX;
-			const float error = fabsf( XboxAim_LookScale( distance, ADJUST_RADIUS, ADJUST_MIN ) - expected );
+			const float error = fabsf( XboxAim_LookScale( distance, ADJUST_RADIUS, ADJUST_MIN ) - scaleX );
 			worstScale = error > worstScale ? error : worstScale;
 			if ( error > MAX_SCALE_ERROR || scaleX != scaleY ) {
 				printf( "mismatch: %s", line );
 				numBad++;
 			}
-		} else if ( sscanf( line, "lock,%d,%d,%d,%d,%d,%d,%f,%f,%f,%f,%f,%f,%f", &mx, &my, &strafe, &wasLocked, &inRadius, &locked,
-				&yaw, &pitch, &newYaw, &newPitch, &scale, &targetYaw, &targetPitch ) == 13 ) {
+		} else if ( sscanf( line, "target,%31[^,],%f,%f,%f,%f,%d,%f,%d", kind, &forward, &left, &up, &scaleBefore, &radiusBefore,
+				&scaleAfter, &radiusAfter ) == 8 ) {
+			numTarget++;
+			// same rules as in idAimAssist::XboxFindTarget: only a living enemy counts, and "nothing" keeps the last result
+			float x, y, expected = 1.0f;
+			int expectedRadius = 0;
+			if ( !strcmp( kind, "nothing" ) ) {
+				expected = scaleBefore;
+				expectedRadius = radiusBefore;
+			} else if ( !strcmp( kind, "enemy" ) && XboxAim_ScreenOffset( forward, left, up, FOV_Y, x, y ) ) {
+				const float r = sqrtf( x * x + y * y );
+				expected = XboxAim_LookScale( r, ADJUST_RADIUS, ADJUST_MIN );
+				expectedRadius = ( r <= LOCK_RADIUS );
+			}
+			const float error = fabsf( expected - scaleAfter );
+			worstScale = error > worstScale ? error : worstScale;
+			if ( error > MAX_SCALE_ERROR || expectedRadius != radiusAfter ) {
+				printf( "mismatch: %s", line );
+				numBad++;
+			}
+		} else if ( sscanf( line, "lock,%d,%d,%d,%d,%d,%d,%f,%f,%f,%f,%f,%f,%f,%d,%d,%f", &mx, &my, &strafe, &wasLocked, &inRadius, &locked,
+				&yaw, &pitch, &newYaw, &newPitch, &scale, &targetYaw, &targetPitch, &sideYaw, &sidePitch, &oldPitch ) == 16 ) {
 			numLock++;
 			float yawChange = -DEG_PER_UNIT * scale * mx;
 			float pitchChange = DEG_PER_UNIT * scale * my;
@@ -114,8 +141,8 @@ int main( int argc, char **argv ) {
 			if ( active ) {
 				const bool fast = wasLocked && mx == 0 && my == 0 && strafe != 0;
 				const float step = fast ? LOCK_SPEED_FAST : LOCK_SPEED;
-				yawChange = XboxAim_LockYaw( yawChange, Normalize180( targetYaw - yaw ), step );
-				pitchChange = XboxAim_LockPitch( pitchChange, targetPitch - pitch, step );
+				yawChange = XboxAim_LockYaw( yawChange, Normalize180( targetYaw - yaw ), step, sideYaw );
+				pitchChange = XboxAim_LockPitch( pitchChange, targetPitch - oldPitch, step, sidePitch );
 				numActive++;
 				numFast += fast;
 			}
@@ -132,7 +159,7 @@ int main( int argc, char **argv ) {
 	}
 	fclose( f );
 
-	printf( "slowdown: %d cases, worst difference %f\n", numSlow, worstScale );
+	printf( "slowdown: %d cases, target: %d cases, worst difference %f\n", numSlow, numTarget, worstScale );
 	printf( "lock: %d cases (%d locked, %d of them fast), worst difference %f degrees\n", numLock, numActive, numFast, worstAngle );
 	printf( "%d mismatches\n", numBad );
 
@@ -145,5 +172,5 @@ int main( int argc, char **argv ) {
 		numBad++;
 	}
 
-	return ( numBad == 0 && numSlow > 0 && numActive > 0 && numFast > 0 ) ? 0 : 1;
+	return ( numBad == 0 && numSlow > 0 && numTarget > 0 && numActive > 0 && numFast > 0 ) ? 0 : 1;
 }

@@ -29,6 +29,29 @@ any later version.
 
 /*
 ================
+XboxAim_ScreenOffset
+
+Calculates how far a point is to the left of and above the crosshair, in pixels of a 640x480 screen.
+forward, left and up tell where it is as seen from the view, fovY is the vertical field of view in degrees.
+Wide screens only add to the sides, so this goes by the height. Returns false if the point isn't in front.
+
+The original's screen goes from 0 to 639 and from 0 to 479, but the crosshair counts as being at 320, 240.
+So everything is about half a pixel further to the left and down.
+================
+*/
+static inline bool XboxAim_ScreenOffset( float forward, float left, float up, float fovY, float &x, float &y ) {
+	x = y = 0.0f;
+	if ( forward <= 0.0f || fovY <= 0.0f ) {
+		return false;
+	}
+	const float size = 1.0f / ( forward * tanf( fovY * ( 3.14159265f / 360.0f ) ) );
+	x = 320.0f - 319.5f * ( 1.0f - left * size * 0.75f );
+	y = 239.5f * ( 1.0f + up * size ) - 240.0f;
+	return true;
+}
+
+/*
+================
 XboxAim_LookScale
 
 Returns the factor for the look input if the enemy is distance pixels away from the crosshair.
@@ -38,6 +61,10 @@ static inline float XboxAim_LookScale( float distance, float radius, float minSc
 	if ( radius <= 0.0f || distance >= radius ) {
 		return 1.0f;
 	}
+	if ( distance == 0.0f ) {
+		// looks like an oversight in the original, but it does this
+		return 0.0f;
+	}
 	return minScale + ( 1.0f - minScale ) * ( distance / radius );
 }
 
@@ -46,17 +73,20 @@ static inline float XboxAim_LookScale( float distance, float radius, float minSc
 XboxAim_LockYaw
 
 Returns the change of the yaw, given the change caused by the look input and the angle to the target
-before that. The view moves by step towards the target and stays on it once it's within reach.
+before that. The view moves by step and stays on the target once it's within reach.
+
+side is 1 or -1, and tells which way to turn if it isn't. The original gets it from the screen, not from
+the angle. The screen moves with weapon kick and is one step old, so it can be the wrong way.
 ================
 */
-static inline float XboxAim_LockYaw( float input, float toTarget, float step ) {
+static inline float XboxAim_LockYaw( float input, float toTarget, float step, int side ) {
 	if ( toTarget == 0.0f ) {
 		return input;
 	}
 	if ( fabsf( toTarget - input ) <= step ) {
 		return toTarget;
 	}
-	return input + ( toTarget > 0.0f ? step : -step );
+	return input + step * side;
 }
 
 /*
@@ -66,11 +96,11 @@ XboxAim_LockPitch
 Same for the pitch. Unlike the yaw, the original always lets the look input through.
 ================
 */
-static inline float XboxAim_LockPitch( float input, float toTarget, float step ) {
+static inline float XboxAim_LockPitch( float input, float toTarget, float step, int side ) {
 	if ( fabsf( toTarget ) <= step ) {
 		return input + toTarget;
 	}
-	return input + ( toTarget > 0.0f ? step : -step );
+	return input + step * side;
 }
 
 /*

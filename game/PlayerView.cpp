@@ -224,6 +224,10 @@ which will determine the head kick direction
 ==============
 */
 void idPlayerView::DamageImpulse( idVec3 localKickDir, const idDict *damageDef ) {
+	if ( !g_hitEffect.GetBool() ) {
+		return;
+	}
+
 	//
 	// double vision effect
 	//
