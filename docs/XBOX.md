@@ -4,20 +4,23 @@ How the aim assist in the 2005 Xbox version of Doom 3 (by Vicarious Visions) wor
 
 This was found by reading the game's machine code. Where it says *run*, that part of the original code was also executed in an
 emulator and gave the same results as the formula. [test/xbox_reference.csv](../test/xbox_reference.csv) has those results, and
-CI compares the mod's code with them. Nothing was measured in the running Xbox game.
+CI compares the mod's code with them. *Measured* means it was also checked in the complete game, running in xemu.
 
 ## Target
 
 - A line is traced 800 units from the eyes along the view, ignoring weapon kick and view bobbing. It has to hit a living monster of another team.
-- Many zombies, and all zsec soldiers, have a separate head. It isn't a monster to the game, so **there is no assist while the
-  crosshair is on it**. Heads that are part of the body count.
+- What counts as the monster is the box it uses for moving, for example 40x40 units and 72 high for a zsec soldier. **Everything
+  outside of the box doesn't count**, like the upper half of a soldier's head. The PC version tests shots against the visible shape
+  instead. (*measured*)
+- Only the cyberdemon has no such box. The game uses one around its visible shape instead.
 - The assist then uses a point on the monster's body: its `aim_joint` (only the arch-vile and the chaingun commando have one),
   or else the first of the joints Chest, Hips, Body and Head it has, or else its origin.
 - `r` is the distance between that point and the crosshair, in pixels of the 640x480 screen. It's measured on the last drawn
   screen, so it does include weapon kick and view bobbing, and is one step (1/30 second) old.
 - If the line hits nothing at all within 800 units, not even a wall, the last slowdown and lock stay on. Hitting anything else ends them.
 
-The rules above were *run* with made-up monsters. The line trace itself is the engine's, that was only read.
+The rules above were *run* with made-up monsters. In the complete game, 244 random directions around a zsec soldier and a fat zombie
+all hit or missed as the boxes say. The slowdown fit too. The lock radius was right in all but one, where `r` was 49.8 and the monster was moving.
 
 ## Slowdown
 
@@ -57,5 +60,7 @@ There is no bullet bending: shots go where the view points, plus the normal spre
   untouched or past the limit.
 - The Xbox version turns slower with the stick fully tilted: about 170 degrees per second horizontally and 127 vertically, while
   dhewm3 has 240 and 130. The mod doesn't change that, because it would affect the whole game.
+- The boxes come from the PC version's files. Of the 68 monsters, one has a different size on the Xbox: `monster_zombie_jumpsuit`
+  is 48x48x68 there and 40x40x72 here.
 - With dhewm3's option to always run (`in_alwaysRun`), the run button doesn't stop the lock. The Xbox version has no such option.
 - The original gets weaker if the frame rate drops, because it doesn't account for the length of a step.

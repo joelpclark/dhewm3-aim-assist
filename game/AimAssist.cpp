@@ -600,11 +600,8 @@ Weapon kick and view bobbing don't matter for the first part, but they do for th
 void idAimAssist::XboxFindTarget( void ) {
 	const idVec3 start = player->GetEyePosition();
 	const idVec3 end = start + player->viewAngles.ToForward() * aa_xboxDistance.GetFloat();
-	trace_t tr;
 
-	gameLocal.clip.TracePoint( tr, start, end, MASK_SHOT_RENDERMODEL | CONTENTS_BODY | CONTENTS_CORPSE, player );
-
-	idEntity *ent = tr.fraction < 1.0f ? gameLocal.entities[ tr.c.entityNum ] : NULL;
+	idEntity *ent = XboxTrace( start, end );
 	if ( ent == NULL || numXboxViews < NUM_XBOX_VIEWS ) {
 		// the original stops here, so the slowdown and the lock go on with the last target
 		xboxOldTarget = true;
@@ -613,7 +610,6 @@ void idAimAssist::XboxFindTarget( void ) {
 
 	XboxClearTarget();
 
-	// Some monsters have a separate head, and that's not an idAI. The original doesn't assist while aiming at it.
 	if ( !ent->IsType( idAI::Type ) ) {
 		return;
 	}
@@ -644,6 +640,54 @@ void idAimAssist::XboxFindTarget( void ) {
 	// a positive yaw is to the left, a positive pitch is down
 	xboxSideYaw = ( x > 0.0f ) - ( x < 0.0f );
 	xboxSidePitch = ( y < 0.0f ) - ( y > 0.0f );
+}
+
+/*
+================
+idAimAssist::XboxTrace
+
+Returns what the player is looking at, or NULL if there's nothing.
+
+The PC version tests shots against the visible shape of a monster. The Xbox version only has the box that
+monsters also use for moving. So parts outside of it, like the top of a head, don't count as the monster.
+================
+*/
+idEntity *idAimAssist::XboxTrace( const idVec3 &start, const idVec3 &end ) const {
+	const int mask = MASK_SHOT_RENDERMODEL | CONTENTS_BODY | CONTENTS_CORPSE;
+	trace_t tr, shape;
+
+	gameLocal.clip.TracePoint( tr, start, end, mask & ~CONTENTS_RENDERMODEL, player );
+
+	// visible shapes do count for everything else
+	gameLocal.clip.TracePoint( shape, start, end, mask, player );
+	if ( shape.fraction < tr.fraction ) {
+		const idEntity *owner = gameLocal.entities[ shape.c.entityNum ];
+		if ( owner != NULL && owner->IsType( idAFAttachment::Type ) ) {
+			owner = static_cast<const idAFAttachment *>( owner )->GetBody();
+		}
+		if ( owner == NULL || !owner->IsType( idActor::Type ) ) {
+			tr = shape;
+		}
+	}
+
+	idEntity *ent = tr.fraction < 1.0f ? gameLocal.entities[ tr.c.entityNum ] : NULL;
+
+	// The cyberdemon is the only big_monster. It has no box for moving, so the original uses one around its visible shape.
+	float nearest = tr.fraction;
+	for ( idEntity *check = gameLocal.activeEntities.Next(); check != NULL; check = check->activeNode.Next() ) {
+		if ( !check->IsType( idAI::Type ) || check->IsHidden() || !check->spawnArgs.GetBool( "big_monster" ) ) {
+			continue;
+		}
+		const renderEntity_t *shapeEntity = check->GetRenderEntity();
+		const idMat3 toLocal = shapeEntity->axis.Transpose();
+		float fraction = 0.0f;
+		if ( shapeEntity->bounds.RayIntersection( ( start - shapeEntity->origin ) * toLocal, ( end - start ) * toLocal, fraction )
+				&& fraction >= 0.0f && fraction < nearest ) {
+			nearest = fraction;
+			ent = check;
+		}
+	}
+	return ent;
 }
 
 /*

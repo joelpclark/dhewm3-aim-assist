@@ -135,6 +135,7 @@ private:
 	void				UpdateXbox( const usercmd_t &cmd, const idAngles &look );
 	void				XboxClearTarget( void );
 	void				XboxFindTarget( void );
+	idEntity *			XboxTrace( const idVec3 &start, const idVec3 &end ) const;
 	void				XboxAimPoint( idAI *ai, idVec3 &targetPos ) const;
 	bool				XboxCanLock( const usercmd_t &cmd ) const;
 };
