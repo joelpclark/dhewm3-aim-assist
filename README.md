@@ -98,10 +98,11 @@ Not affiliated with id Software, Vicarious Visions or the dhewm3 project. Doom 3
 ## AI use
 
 AI generated code can be a bit of a hot button issue for some, so I want to be transparent that this project was implemented with heavy AI
-usage. All code in this project was generated with Claude Code, as well as tooling for research purposes. The original Xbox port was
+usage. All code I added to this project was generated with Claude Code, as well as tooling for research purposes. The original Xbox port was
 decompiled with Ghidra and I had Claude help me analyze it so I could make decisions. I am an experienced software engineer that has been in
-the field for over a decade, this is just something I do as a hobby in my spare time, so I don't have enough leisure hours to make meaningful
-progress otherwise. All code was thoroughly reviewed and tested by me, and I was the ultimate judge on game feel and how it plays.
+the field for over a decade, this is just something I do as a hobby in my spare time, so I don't have enough leisure hours to make
+meaningful progress otherwise. All code was thoroughly reviewed and tested by me, and I was the ultimate judge on game feel and how it
+plays.
 
 ## License
 
